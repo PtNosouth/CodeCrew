@@ -7,7 +7,7 @@ create table if not exists public.crew_profiles (
 create table if not exists public.crew_records (
   id serial primary key,
   owner uuid not null default auth.uid() references public.crew_profiles(id) on delete cascade,
-  day date not null check (day between date '2000-01-01' and (now() at time zone 'Asia/Hong_Kong')::date),
+  day date not null check (day between date '2026-12-29' and (now() at time zone 'Asia/Hong_Kong')::date),
   number integer not null check (number between 1 and 999999),
   title text not null check (length(trim(title)) between 1 and 120),
   difficulty text not null check (difficulty in ('easy','medium','hard')),
@@ -16,12 +16,6 @@ create table if not exists public.crew_records (
   note text not null default '' check (length(note)<=12000),
   revision integer not null default 1,
   unique(owner,day,number)
-);
-create table if not exists public.crew_models (
-  owner uuid not null default auth.uid() references public.crew_profiles(id) on delete cascade,
-  round integer not null check (round between 0 and 10000),
-  model integer not null check (model between 0 and 2),
-  primary key(owner,round)
 );
 
 -- Only verified GitHub identities can join. Never copy email, tokens or mutable user metadata.
@@ -41,24 +35,18 @@ grant execute on function public.join_crew() to authenticated;
 
 alter table public.crew_profiles enable row level security;
 alter table public.crew_records enable row level security;
-alter table public.crew_models enable row level security;
-revoke all on public.crew_profiles,public.crew_records,public.crew_models from public, anon, authenticated;
-grant select on public.crew_profiles,public.crew_records,public.crew_models to anon,authenticated;
+revoke all on public.crew_profiles,public.crew_records from public, anon, authenticated;
+grant select on public.crew_profiles,public.crew_records to anon,authenticated;
 grant usage on sequence public.crew_records_id_seq to authenticated;
 grant insert (day,number,title,difficulty,tags,minutes,note),update(day,number,title,difficulty,tags,minutes,note),delete on public.crew_records to authenticated;
-grant insert(owner,round,model),update(owner,round,model) on public.crew_models to authenticated;
 drop policy if exists public_profiles on public.crew_profiles;
 create policy public_profiles on public.crew_profiles for select to anon,authenticated using(true);
 drop policy if exists public_records on public.crew_records;
-create policy public_records on public.crew_records for select to anon,authenticated using(true);
-drop policy if exists public_models on public.crew_models;
-create policy public_models on public.crew_models for select to anon,authenticated using(true);
+create policy public_records on public.crew_records for select to anon,authenticated using(day >= date '2026-12-29');
 drop policy if exists own_records on public.crew_records;
 create policy own_records on public.crew_records for all to authenticated
-  using ((select auth.uid())=owner) with check ((select auth.uid())=owner);
-drop policy if exists own_models on public.crew_models;
-create policy own_models on public.crew_models for all to authenticated
-  using ((select auth.uid())=owner) with check ((select auth.uid())=owner);
+  using ((select auth.uid())=owner and day >= date '2026-12-29')
+  with check ((select auth.uid())=owner and day >= date '2026-12-29');
 create or replace function public.crew_revision() returns trigger language plpgsql set search_path='' as $$
 begin new.revision=old.revision+1; return new; end;
 $$;

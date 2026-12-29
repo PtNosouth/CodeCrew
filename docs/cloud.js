@@ -2,7 +2,8 @@ const online=Boolean(PROJECT_URL && PUBLISHABLE_KEY)
 const client=online?supabase.createClient(PROJECT_URL,PUBLISHABLE_KEY,{
  auth:{flowType:'pkce',storageKey:'codecrew-auth-v1'}
 }):null
-let uid=null,choices=[],guest=false
+const startDay='2026-12-29'
+let uid=null,guest=false
 async function authenticate(){
  if(!online)return
  const {data,error}=await client.auth.getSession()
@@ -26,7 +27,7 @@ async function fetchRows(table,order){
  while(true){
   let query=client.from(table).select('*').order(order,{ascending:table!=='crew_records'})
   if(table==='crew_profiles')query=query.order('id')
-  if(table==='crew_models')query=query.order('round')
+  if(table==='crew_records')query=query.gte('day',startDay)
   const {error,data}=await query.range(result.length,result.length+499)
   if(error)throw error
   result.push(...data)
@@ -39,41 +40,33 @@ function checkResult(result){
 }
 function localPreview(item){
  const store='codecrew-preview-v1'
- const data=JSON.parse(localStorage.getItem(store)||'null')||{members:['Pixel','Mochi','Nova'],identity:0,rows:[],choices:[{},{},{}]}
+ const data={members:['本机用户'],identity:0,rows:JSON.parse(localStorage.getItem(store)||'null')?.rows||[]}
  if(item){
-  if(item.model!==undefined)data.choices[0][item.round]=item.model
-  else{
-   if(!item.delete&&data.rows.some(r=>r.member===0&&r.day===item.day&&r.number===item.number&&r.id!==item.id))throw Error('当天已记录这道题')
-   data.rows=data.rows.filter(r=>r.id!==item.id)
-   if(!item.delete)data.rows.unshift({...item,id:item.id||Date.now(),member:0})
-   data.rows.sort((a,b)=>b.day.localeCompare(a.day))
-  }
+  if(!item.delete&&data.rows.some(r=>r.member===0&&r.day===item.day&&r.number===item.number&&r.id!==item.id))throw Error('当天已记录这道题')
+  data.rows=data.rows.filter(r=>r.id!==item.id)
+  if(!item.delete)data.rows.unshift({...item,id:item.id||Date.now(),member:0})
+  data.rows.sort((a,b)=>b.day.localeCompare(a.day))
   localStorage.setItem(store,JSON.stringify(data))
  }
  return data
 }
 async function request(item){
+ if(item&&!item.delete&&(item.day<startDay||item.day>todayHK()))throw Error('请选择打卡开始日至今天之间的日期。')
  if(!online)return localPreview(item)
  if(item){
   if(!uid)throw Error('请先使用 GitHub 登录')
-  if(item.model!==undefined){
-   checkResult(await client.from('crew_models').upsert({owner:uid,round:item.round,model:item.model}).select())
-  }else{
-   const {day,number,title,difficulty,tags,minutes,note}=item
-   const fields={day,number,title,difficulty,tags,minutes,note}
-   const table=client.from('crew_records')
-   if(!item.id)checkResult(await table.insert(fields).select('id'))
-   else{
-    const mutation=item.delete?table.delete():table.update(fields)
-    checkResult(await mutation.eq('id',item.id).eq('owner',uid).eq('revision',item.revision).select('id'))
-   }
+  const {day,number,title,difficulty,tags,minutes,note}=item
+  const fields={day,number,title,difficulty,tags,minutes,note}
+  const table=client.from('crew_records')
+  if(!item.id)checkResult(await table.insert(fields).select('id'))
+  else{
+   const mutation=item.delete?table.delete():table.update(fields)
+   checkResult(await mutation.eq('id',item.id).eq('owner',uid).eq('revision',item.revision).select('id'))
   }
  }
- const [all,models]=await Promise.all([fetchRows('crew_records','id'),fetchRows('crew_models','owner')])
+ const all=await fetchRows('crew_records','id')
  const profiles=await fetchRows('crew_profiles','joined')
  const ids=new Map(profiles.map((p,i)=>[p.id,i]))
- const selected=profiles.map(()=>({}))
- for(const row of models)if(ids.has(row.owner))selected[ids.get(row.owner)][row.round]=row.model
  const rows=all.filter(r=>ids.has(r.owner)).map(r=>({...r,member:ids.get(r.owner)})).sort((a,b)=>b.day.localeCompare(a.day))
- return {rows,members:profiles.map(p=>p.handle),identity:ids.get(uid)??-1,choices:selected}
+ return {rows,members:profiles.map(p=>p.handle),identity:ids.get(uid)??-1}
 }

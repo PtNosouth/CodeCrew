@@ -29,7 +29,7 @@ const offset=(day,n)=>new Date(Date.parse(day)+86400000*n).toISOString().slice(0
 const dateText=d=>d.slice(5).replace('-','/')
 const weekday=d=>'日一二三四五六'[new Date(d).getUTCDay()]
 const title=(s,i)=>`<h2>${icon(i,21)}${s}</h2>`
-let today=todayHK(),names=[],real=[],me=0,snapshot
+let today=todayHK(),names=[],me=0,snapshot
 let page=0,period=0,sample=false,records=[],filterMember='',filterLevel='',query='',statsMember='',busy=false
 const modal=$('dialog')
 let timer
@@ -58,47 +58,68 @@ function demo(){
  }
  return data
 }
+
 function apply(data){
  snapshot=data
- real=data.rows
- choices=data.choices
  names=sample?['Pixel','Mochi','Nova']:data.members
  me=sample?0:data.identity
+ records=sample?demo():data.rows.filter(r=>r.day>=startDay&&r.day<=today)
 }
 function reset(){filterMember=filterLevel=query=statsMember='';period=0}
+function toggleExample(){
+ sample=!sample
+ reset()
+ render()
+}
+function challengeDay(){
+ return Math.floor((Date.parse(today)-Date.parse(startDay))/86400000)+1
+}
 function render(){
- apply(snapshot);records=sample?demo():real
+ apply(snapshot)
  $('nav').innerHTML=labels.map((n,i)=>`<button class="${page===i?'active':''}" data-page="${i}">${icon(['dashboard','book','chart'][i])}${n}</button>`).join('')
- $('#sample').innerHTML=sample?'示例数据 · 退出':'查看示例'
- $('#sample').title=sample?'切换至真实团队数据':'查看独立的示例看板'
+ $('#sample').textContent=sample?'退出示例':'查看示例'
+ $('#sample').setAttribute('aria-pressed',String(sample))
  $('#user').innerHTML=guest?'GitHub 登录':avatar(me,36)
- $('#user').setAttribute('aria-label',guest?'GitHub 登录':'我的账号')
+ $('#user').setAttribute('aria-label',guest?'GitHub 登录':online?'我的账号':'本机存储')
  $('#team').innerHTML=icon('people',21)
  const hour=(new Date().getUTCHours()+8)%24
  const greeting=hour<6?'夜深了':hour<12?'早上好':hour<14?'中午好':hour<18?'下午好':'晚上好'
  const done=new Set(records.filter(r=>r.day===today).map(r=>r.member)).size
- const heading=page?labels[page]:`${greeting}，${names[me]||'刷题人'}<i class="rays"></i>`
- const sub=page===1?`团队共记录 ${records.length} 次解题`:page===2?'查看每位成员的刷题节奏与难度分布':`${today.slice(0,4)} 年 ${+today.slice(5,7)} 月 ${+today.slice(-2)} 日　星期${weekday(today)}<span class="sep"></span>今日已打卡 <b>${done} / ${names.length}</b> 人`
- $('#main').innerHTML=`${online?'':'<aside>本机体验版 · 记录只存于此浏览器</aside>'}<div class="heading"><div><h1>${heading}</h1><div class="sub">${sub}</div></div><button class="primary" data-add="">${icon('plus',21)}打卡</button></div>`+
+ const person=sample||online?names[me]:null
+ const heading=page?labels[page]:`${greeting}，${esc(person||'刷题人')}<i class="rays"></i>`
+ const dateLabel=`${today.slice(0,4)} 年 ${+today.slice(5,7)} 月 ${+today.slice(-2)} 日　星期${weekday(today)}`
+ const count=online||sample?`今日已打卡 <b>${done} / ${names.length}</b> 人`:(done?'今日已打卡':'今日待打卡')
+ const sub=page===1?`共记录 ${records.length} 次解题`:page===2?'刷题节奏与难度分布':`${dateLabel}<span class="sep"></span>${count}`
+ const banner=sample?'<aside class="example">示例看板 · 仅供查看，退出后回到自己的记录</aside>':online?'':'<aside>本机模式 · 打卡记录仅保存在当前浏览器</aside>'
+ const action=sample?'<button class="primary" data-return>退出示例</button>':`<button class="primary" data-add="">${icon('plus',21)}打卡</button>`
+ $('#main').innerHTML=`${banner}<div class="heading"><div><h1>${heading}</h1><div class="sub">${sub}</div></div>${action}</div>`+
  (page===0?overview():page===1?historyView():stats())
 }
 function overview(){
- const end=offset(today,period*7),days=Array.from({length:7},(_,i)=>offset(end,i-6))
- const colHeads=days.map(d=>`<div class="day ${d===today?'today':''}"><small>${d===today?'今天':'周'+weekday(d)}</small><b>${+d.slice(-2)}</b></div>`).join('')
+ const firstWeek=sample?-2:-Math.floor((challengeDay()-1)/7)
+ const from=sample?offset(today,-6+period*7):offset(startDay,(period-firstWeek)*7)
+ const days=Array.from({length:7},(_,i)=>offset(from,i))
+ const colHeads=days.map(d=>`<div class="day ${d===today?'today':''} ${d>today?'future':''}"><small>${d===today?'今天':'周'+weekday(d)}</small><b>${+d.slice(-2)}</b></div>`).join('')
  const rows=names.map((name,i)=>{
- const mine=records.filter(r=>r.member===i)
- return `<div class="person"><button data-filter="${i}">${avatar(i,41)}<strong>${name}</strong>${i===me?'<em>我</em>':''}</button></div>`+days.map(d=>{
- const count=mine.filter(r=>r.day===d).length
- const action=count?`data-cell="${i}|${d}"`:me===i?`data-add="${d}"`:'disabled'
- return `<div class="square"><button ${action} class="daybox ${count?'done':''} ${d===today?'now':''}" title="${name} · ${d} · ${count?count+' 题':me===i?'点击打卡':'未打卡'}">${count?icon('check',21):'–'}</button></div>`
+  const mine=records.filter(r=>r.member===i)
+  return `<div class="person"><button data-filter="${i}">${avatar(i,41)}<strong>${esc(name)}</strong>${i===me&&!sample&&online?'<em>我</em>':''}</button></div>`+days.map(d=>{
+   const count=mine.filter(r=>r.day===d).length
+   const canAdd=!sample&&i===me&&d<=today
+   const action=count?`data-cell="${i}|${d}"`:canAdd?`data-add="${d}"`:'disabled'
+   const status=count?count+' 题':d>today?'尚未开始':canAdd?'点击打卡':'未打卡'
+   return `<div class="square"><button ${action} class="daybox ${count?'done':''} ${d===today?'now':''} ${d>today?'future':''}" title="${esc(name)} · ${d} · ${status}">${count?icon('check',21):canAdd?icon('plus',17):'–'}</button></div>`
+  }).join('')
  }).join('')
- }).join('')
+ const heading=sample?'示例日历':`打卡日历 <small>第 ${challengeDay()} 天</small>`
+ const navigation=`<div class="period"><button data-shift="-1" aria-label="前七天" ${period<=firstWeek?'disabled':''}>${icon('left',16)}</button><span>${dateText(from)} – ${dateText(days[6])}</span><button data-shift="1" aria-label="后七天" ${period>=0?'disabled':''}>${icon('right',16)}</button></div>`
+ const status=sample?'示例数据':online?'全队累计':'我的累计'
+ const hint=names.length===1?`<div class="calendar-note">${icon('cal',17)}${records.some(r=>r.day===today)?'今天已完成打卡。点击绿色方格查看题解。':'在当天的方格点加号，记录一道题即可完成打卡。'}</div>`:''
  return `<div class="grid">
- <section class="card week ${names.length>3?'many':''}"><div class="cardhead">${title(period?'打卡日历':'近 7 天打卡','cal')}<div class="period"><button data-shift="-1" aria-label="前七天">${icon('left',16)}</button><span>${dateText(days[0])} – ${dateText(end)}</span><button data-shift="1" aria-label="后七天" ${period===0?'disabled':''}>${icon('right',16)}</button></div></div>
- <div class="matrix"><div class="memberlabel">成员</div>${colHeads}${rows}</div>${names.length?'':'<div class="first">还没有打卡记录，登录后开启第一天。</div>'}</section>
+ <section class="card week ${names.length>3?'many':''}"><div class="cardhead">${title(heading,'cal')}${navigation}</div>
+ <div class="matrix"><div class="memberlabel">成员</div>${colHeads}${rows}${hint}</div>${names.length?'':'<div class="first">还没有打卡记录，登录后开启第一天。</div>'}</section>
  ${streak()}
  <section class="card feed"><div class="cardhead">${title('最近动态','pulse')}<button class="all" data-page="1">全部记录 ${icon('arrow',15)}</button></div>${list(records.slice(0,6))}</section>
- <section class="card distribution"><div class="cardhead">${title('难度分布','pie')}<span class="dim">全队累计</span></div>${donut(records)}</section>
+ <section class="card distribution"><div class="cardhead">${title('难度分布','pie')}<span class="dim">${status}</span></div>${donut(records)}</section>
  </div>`
 }
 function runs(i){
@@ -108,9 +129,9 @@ function runs(i){
  return [last>=offset(today,-1)?current:0,best]
 }
 function streak(){
- if(me<0)return '<section class="card camp"><h2>'+flame+'积木工坊</h2><p>每天一题，拼一块积木</p><button class="outline" data-add="">GitHub 登录</button></section>'
+ if(me<0)return `<section class="card camp"><h2>${flame}连续打卡</h2><p>登录后记录你的第一题</p><button class="outline" data-add="">GitHub 登录</button></section>`
  const [current,best]=runs(me)
- return `<section class="camp card"><h2>${flame}我的连续打卡</h2><div class="big">${current}<span>天</span></div><div class="best">历史最长 <b>${best}</b> 天</div>${pieceCard()}</section>`
+ return `<section class="camp card"><h2>${flame}我的连续打卡</h2><div class="big">${current}<span>天</span></div><div class="best">历史最长 <b>${best}</b> 天</div></section>`
 }
 function donut(items){
  const counts=Object.keys(levels).map(l=>items.filter(i=>i.difficulty===l).length),n=items.length
@@ -120,7 +141,10 @@ function donut(items){
 
 const tagList=r=>r.tags.split(/[,，、]/).map(s=>s.trim()).filter(Boolean)
 function list(items){
- if(!items.length)return `<div class="empty">暂无符合条件的打卡记录<button data-add="">${icon('plus',15)}记录一道题</button></div>`
+ if(!items.length){
+  if(records.length||sample)return '<div class="empty">没有符合条件的记录</div>'
+  return `<div class="empty"><strong>还没有打卡记录</strong><button data-add="">${icon('plus',15)}${guest?'登录后打卡':'记录第一道题'}</button></div>`
+ }
  return `<div class="list">${items.map(r=>`<button class="record" data-id="${r.id}">
  <span class="author">${avatar(r.member,31)}${names[r.member]}</span>
  <strong><span class="num">${r.number}.</span> ${esc(r.title)}</strong>
@@ -151,7 +175,7 @@ function stats(){
  return `<tr><td><button data-filter="${i}">${avatar(i,32)}${n}</button></td><td>${new Set(mine.map(r=>r.day)).size}</td><td>${runs(i)[0]}</td><td>${mine.length}</td><td>${mine.reduce((sum,r)=>sum+r.minutes,0)}</td></tr>`
  }).join('')}</tbody></table></div></section>${streak()}
  <section class="card"><div class="cardhead">${title('常练标签','chart')}${memberSelect('statby',statsMember)}</div>${sorted.map(([t,n])=>`<div class="rank"><span>${esc(t)}</span><div><i style="width:${100*n/sorted[0][1]}%"></i></div><b>${n}</b></div>`).join('')||'<p>还没添加标签</p>'}</section>
- <section class="card"><div class="cardhead">${title('难度分布','pie')}<span class="dim">${names[statsMember]||'全队累计'}</span></div>${donut(items)}</section></div>`
+ <section class="card"><div class="cardhead">${title('难度分布','pie')}<span class="dim">${names[statsMember]||(online||sample?'全队累计':'我的累计')}</span></div>${donut(items)}</section></div>`
 }
 function openDialog(heading,body){
  $('#modal').innerHTML=`<div class="cardhead"><h2>${esc(heading)}</h2><button class="icon" data-dismiss aria-label="关闭">${icon('close',22)}</button></div>${body}`
@@ -160,10 +184,10 @@ function openDialog(heading,body){
 }
 function edit(day,row){
  if(guest)return login()
- if(sample){sample=false;reset();render()}
+ if(sample)return
  const r=row||{number:'',title:'',day:day||today,member:me,tags:'',note:'',minutes:'',difficulty:'easy'}
  openDialog(row?'编辑打卡':'记录打卡',`<form>
- <div class="formrow"><div class="who">${avatar(r.member)}${names[r.member]}</div><input aria-label="日期" required type="date" name="day" min="2000-01-01" max="${today}" value="${r.day}"></div>
+ <div class="formrow"><div class="who">${avatar(r.member)}${names[r.member]}</div><input aria-label="日期" required type="date" name="day" min="${startDay}" max="${today}" value="${r.day}"></div>
  ${online?'<p class="hint">提交后，题解、用时和 GitHub 用户名将公开可见。</p>':''}
  <div class="formrow"><label>题号<input name="number" placeholder="1" type="number" min="1" max="999999" value="${r.number}" required></label><label>题目名称<input required name="title" maxlength="120" placeholder="两数之和" value="${esc(r.title)}"></label></div>
  <div class="formrow"><label>难度<select name="difficulty">${options(levels,r.difficulty)}</select></label><label>用时（分钟）<input name="minutes" type="number" min="0" max="1440" placeholder="选填" value="${r.minutes||''}"></label></div>
@@ -190,13 +214,13 @@ async function save(item,message){
  if(busy)return
  busy=true
  try{
- const before=progress(me)
  const data=await request(item)
- apply(data);sample=false;localStorage.crewMode='real';reset()
- modal.close();render()
- const after=progress(me),delta=after.points-before.points
- if(delta>0)showWorkshop(me,'打卡成功 · +'+delta+' 块积木'+(after.round>before.round?'！已收藏「'+models[before.model].name+'」':''))
- else notify(message)
+ today=todayHK()
+ apply(data)
+ reset()
+ modal.close()
+ render()
+ notify(online?message:message+' · 已保存到此浏览器')
  }catch(e){if($('.error'))$('.error').textContent=e.message;else notify(e.message)}
  finally{busy=false}
 }
@@ -223,7 +247,10 @@ function download(rows){
  a.download=`CodeCrew-${sample?'示例-':''}${today}.md`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 function team(){
- openDialog('社区成员','<p>记录和题解公开可见。点击成员查看积木进度。</p><div class="crewlist">'+names.map((n,i)=>`<button data-build="${i}">${avatar(i,30)}${n}</button>`).join('')+'</div>'+(online&&!guest?'<p><button class="outline" id="logout">退出 GitHub 登录</button></p>':''))
+ const body=sample?'示例成员及数据只用于演示。':online?'成员的打卡记录和题解公开可见。':'记录保存在这个浏览器中。清除网站数据会丢失记录，可在刷题记录中导出 Markdown。'
+ const members=names.map((n,i)=>`<button data-filter="${i}">${avatar(i,30)}${esc(n)}</button>`).join('')
+ const logout=online&&!guest?'<p><button class="outline" id="logout">退出 GitHub 登录</button></p>':''
+ openDialog(sample?'示例成员':online?'社区成员':'本机存储',`<p>${body}</p><div class="crewlist">${members}</div>${logout}`)
 }
 document.addEventListener('click',async e=>{
  const btn=e.target.closest('button')
@@ -233,25 +260,15 @@ document.addEventListener('click',async e=>{
  if('page' in d){page=+d.page;reset();render();scrollTo(0,0)}
  if(btn.id==='user'){if(guest)await login();else team()}
  if(btn.id==='logout'){await client.auth.signOut({scope:'local'});location.reload()}
- if(btn.id==='workshop')showWorkshop()
- if('build' in d)showWorkshop(+d.build)
- if('model' in d&&!busy&&!sample&&!guest){
-  busy=true
-  try{
-   apply(await request({round:progress(me).round,model:+d.model}))
-   render();showWorkshop()
-  }catch(error){notify(error.message);if($('.error'))$('.error').textContent=error.message}
-  finally{busy=false}
- }
  if(btn.id==='team')team()
- if(btn.id==='sample'){sample=!sample;localStorage.crewMode=sample?'sample':'real';reset();render()}
- if('filter' in d){page=1;reset();filterMember=d.filter;render()}
+ if(btn.id==='sample'||'return' in d)toggleExample()
+ if('filter' in d){modal.close();page=1;reset();filterMember=d.filter;render()}
  if('shift' in d){period+=+d.shift;render()}
  if('add' in d)edit(d.add)
  if('cell' in d){
  const [m,date]=d.cell.split('|')
  const items=records.filter(r=>r.day===date&&r.member===+m)
- openDialog(names[m]+' · '+date,list(items)+(+m===me?`<div class="actions"><button data-add="${date}" class="primary">再记一题</button></div>`:''))
+ openDialog(names[m]+' · '+date,list(items)+(!sample&&+m===me?`<div class="actions"><button data-add="${date}" class="primary">再记一题</button></div>`:''))
  }
  if('id' in d)detail(records.find(r=>r.id===+d.id))
  if('dismiss' in d)modal.close()
@@ -270,24 +287,28 @@ async function boot(){
  try{
  await authenticate()
  apply(await request())
- sample=localStorage.crewMode==='sample'||(!real.length&&!localStorage.crewMode&&(!online||guest))
  render()
  }catch(e){$('#main').innerHTML=`<section class="card"><p>${esc(e.message)}</p><button class="primary" id="retry">重新连接</button></section>`;return}
+ function checkDay(){
+  if(today===todayHK())return
+  today=todayHK()
+  period=0
+  render()
+  const input=$('dialog input[name=day]')
+  if(input)input.max=today
+ }
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkDay()})
  setInterval(async()=>{
+ checkDay()
  if(document.hidden||modal.open||busy||$('#q')===document.activeElement)return
  try{
  const data=await request()
  if(modal.open||busy)return
  if(today!==todayHK()||JSON.stringify(snapshot)!==JSON.stringify(data)){
  today=todayHK();apply(data)
- if(real.length&&sample&&!localStorage.crewMode){sample=false;reset()}
  render()
  }
  }catch{notify('暂时无法同步，请检查服务连接')}
  },30000)
 }
 boot()
-
-
-
-
