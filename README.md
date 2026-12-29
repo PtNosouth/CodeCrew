@@ -1,6 +1,6 @@
 # CodeCrew
 
-A LeetCode journal with a seven-day calendar, a yearly activity heatmap, difficulty statistics and Markdown export.
+A LeetCode journal with a seven-day calendar, a yearly activity heatmap, day/night themes with interactive night snowfall, difficulty statistics and Markdown export.
 
 [Visit CodeCrew](https://xinyudg.github.io/CodeCrew/)
 

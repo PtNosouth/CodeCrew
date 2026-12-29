@@ -4,6 +4,30 @@ const client=online?supabase.createClient(PROJECT_URL,PUBLISHABLE_KEY,{
 }):null
 const startDay='2026-12-29'
 let uid=null,guest=false
+const cacheKey='codecrew-cache-v1'
+function readCache(){
+ try{
+  const raw=localStorage.getItem(cacheKey)
+  if(!raw)return null
+  const c=JSON.parse(raw)
+  if(!c||!Array.isArray(c.rows)||!Array.isArray(c.members)||!Number.isInteger(c.identity))return null
+  return {rows:c.rows,members:c.members,identity:c.identity}
+ }catch{return null}
+}
+function writeCache(data){
+ try{
+  const payload={rows:data.rows,members:data.members,identity:data.identity}
+  const prev=localStorage.getItem(cacheKey)
+  if(prev){
+   try{
+    const p=JSON.parse(prev)
+    if(p&&JSON.stringify({rows:p.rows,members:p.members,identity:p.identity})===JSON.stringify(payload))return
+   }catch{}
+  }
+  localStorage.setItem(cacheKey,JSON.stringify({...payload,savedAt:Date.now()}))
+ }catch{}
+}
+function clearCache(){try{localStorage.removeItem(cacheKey)}catch{}}
 async function authenticate(){
  if(!online)return
  const {data,error}=await client.auth.getSession()
@@ -64,9 +88,10 @@ async function request(item){
    checkResult(await mutation.eq('id',item.id).eq('owner',uid).eq('revision',item.revision).select('id'))
   }
  }
- const all=await fetchRows('crew_records','id')
- const profiles=await fetchRows('crew_profiles','joined')
+ const [all,profiles]=await Promise.all([fetchRows('crew_records','id'),fetchRows('crew_profiles','joined')])
  const ids=new Map(profiles.map((p,i)=>[p.id,i]))
  const rows=all.filter(r=>ids.has(r.owner)).map(r=>({...r,member:ids.get(r.owner)})).sort((a,b)=>b.day.localeCompare(a.day))
- return {rows,members:profiles.map(p=>p.handle),identity:ids.get(uid)??-1}
+ const result={rows,members:profiles.map(p=>p.handle),identity:ids.get(uid)??-1}
+ writeCache(result)
+ return result
 }

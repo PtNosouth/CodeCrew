@@ -14,7 +14,9 @@ const paths={
  search:'M17 10a7 7 0 11-14 0 7 7 0 0114 0M15 15l6 6',
  download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
  pie:'M10 3a9 9 0 1011 11H10zM14 2v8h8q-1-7-8-8',
- edit:'m4 15 12-12 5 5-12 12-6 1zM13 6l5 5'
+ edit:'m4 15 12-12 5 5-12 12-6 1zM13 6l5 5',
+ sun:'M12 8a4 4 0 100 8 4 4 0 000-8M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41',
+ moon:'M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z'
 }
 const icon=(s,size=18)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${s=='check'?3:1.9}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[s]}"/></svg>`
 const avatars=[
@@ -31,7 +33,7 @@ const weekday=d=>'日一二三四五六'[new Date(d).getUTCDay()]
 const monthDay=d=>`${+d.slice(5,7)}月${+d.slice(8,10)}日`
 const title=(s,i)=>`<h2>${icon(i,21)}${s}</h2>`
 let today=todayHK(),names=[],me=0,snapshot
-let page=0,period=0,sample=false,records=[],filterMember='',filterLevel='',query='',statsMember='',busy=false
+let page=0,period=0,sample=false,records=[],filterMember='',filterLevel='',query='',statsMember='',busy=false,authReady=false
 const modal=$('dialog')
 let timer
 function notify(msg){
@@ -76,12 +78,14 @@ function challengeDay(){
  return Math.floor((Date.parse(today)-Date.parse(startDay))/86400000)+1
 }
 function render(){
+ if(!snapshot)return
  apply(snapshot)
  $('nav').innerHTML=labels.map((n,i)=>`<button class="${page===i?'active':''}" data-page="${i}">${icon(['dashboard','book','chart'][i])}${n}</button>`).join('')
  $('#sample').textContent=sample?'退出示例':'查看示例'
  $('#sample').setAttribute('aria-pressed',String(sample))
- $('#user').innerHTML=guest?'GitHub 登录':avatar(me,36)
- $('#user').setAttribute('aria-label',guest?'GitHub 登录':online?'我的账号':'本机存储')
+ const anonymous=guest||me<0
+ $('#user').innerHTML=anonymous?'GitHub 登录':avatar(me,36)
+ $('#user').setAttribute('aria-label',anonymous?'GitHub 登录':online?'我的账号':'本机存储')
  $('#team').innerHTML=icon('people',21)
  const hour=(new Date().getUTCHours()+8)%24
  const greeting=hour<6?'夜深了':hour<12?'早上好':hour<14?'中午好':hour<18?'下午好':'晚上好'
@@ -97,6 +101,33 @@ function render(){
  (page===0?overview():page===1?historyView():stats())
  const sc=$('.hm-scroll')
  if(sc&&sc.scrollWidth>sc.clientWidth)sc.scrollLeft=sc.scrollWidth
+}
+function renderShell(){
+ $('nav').innerHTML=labels.map((n,i)=>`<button class="${page===i?'active':''}" data-page="${i}">${icon(['dashboard','book','chart'][i])}${n}</button>`).join('')
+ $('#sample').textContent='查看示例'
+ $('#sample').setAttribute('aria-pressed','false')
+ $('#user').innerHTML='<span class="sk sk-user"></span>'
+ $('#user').setAttribute('aria-label','正在加载账号')
+ $('#team').innerHTML=icon('people',21)
+ const hour=(new Date().getUTCHours()+8)%24
+ const greeting=hour<6?'夜深了':hour<12?'早上好':hour<14?'中午好':hour<18?'下午好':'晚上好'
+ const dateLabel=`${today.slice(0,4)} 年 ${+today.slice(5,7)} 月 ${+today.slice(-2)} 日　星期${weekday(today)}`
+ const feedRow='<div class="sk-feedrow"><span class="sk sk-av"></span><span class="sk sk-bar"></span><span class="sk sk-pill-sm"></span><span class="sk sk-short"></span></div>'
+ const legendRow='<div class="sk-legendrow"><span class="sk sk-dot"></span><span class="sk sk-bar"></span><span class="sk sk-short"></span></div>'
+ $('#main').innerHTML=`${online?'':'<aside>本机模式 · 打卡记录仅保存在当前浏览器</aside>'}
+ <div class="heading"><div><h1>${greeting}，刷题人<i class="rays"></i></h1><div class="sub">${dateLabel}<span class="sep"></span>正在加载打卡数据…</div></div><button class="primary" disabled>${icon('plus',21)}打卡</button></div>
+ <div class="grid" aria-busy="true" aria-label="正在加载">
+  <section class="card week"><div class="cardhead"><h2>${icon('cal',21)}打卡日历 <small>第 ${challengeDay()} 天</small></h2><span class="sk sk-pill"></span></div>
+   <div class="sk-rows">${Array.from({length:3},()=>`<div class="sk-row"><span class="sk-person"><span class="sk sk-av"></span><span class="sk sk-name"></span></span>${'<span class="sk sk-box"></span>'.repeat(7)}</div>`).join('')}</div>
+  </section>
+  <section class="card sk-camp"><h2>${flame}连续打卡</h2><span class="sk sk-big"></span><span class="sk sk-line"></span></section>
+  <section class="card feed"><div class="cardhead"><h2>${icon('pulse',21)}最近动态</h2><span class="sk sk-pill"></span></div>
+   <div class="sk-list">${feedRow.repeat(4)}</div>
+  </section>
+  <section class="card distribution"><div class="cardhead"><h2>${icon('pie',21)}难度分布</h2><span class="sk sk-pill"></span></div>
+   <div class="sk-donutrow"><span class="sk sk-donut"></span><div class="sk-legend">${legendRow.repeat(3)}</div></div>
+  </section>
+ </div>`
 }
 function overview(){
  const firstWeek=sample?-2:-Math.floor((challengeDay()-1)/7)
@@ -139,7 +170,7 @@ function streak(){
 function donut(items){
  const counts=Object.keys(levels).map(l=>items.filter(i=>i.difficulty===l).length),n=items.length
  const a=counts[0]/n*100,b=(counts[0]+counts[1])/n*100
- return `<div class="split"><div class="donut" style="background:${n?`conic-gradient(#65d3a3 0 ${a}%,#ffbd59 ${a}% ${b}%,#ff8278 ${b}% 100%)`:'#eee'}"><div><strong>${n}</strong><span>总题次</span></div></div><div class="legend">${Object.entries(levels).map(([l,label],i)=>`<div><i class="${l}"></i>${label}<b>${counts[i]}</b></div>`).join('')}</div></div>`
+ return `<div class="split"><div class="donut" style="background:${n?`conic-gradient(#65d3a3 0 ${a}%,#ffbd59 ${a}% ${b}%,#ff8278 ${b}% 100%)`:'var(--donut-empty)'}"><div><strong>${n}</strong><span>总题次</span></div></div><div class="legend">${Object.entries(levels).map(([l,label],i)=>`<div><i class="${l}"></i>${label}<b>${counts[i]}</b></div>`).join('')}</div></div>`
 }
 function heatmap(){
  const weeks=53
@@ -230,6 +261,7 @@ function openDialog(heading,body){
  modal.scrollTop=0
 }
 function edit(day,row){
+ if(online&&!authReady){notify('正在同步账号信息，请稍候');return}
  if(guest)return login()
  if(sample)return
  const r=row||{number:'',title:'',day:day||today,member:me,tags:'',note:'',minutes:'',difficulty:'easy'}
@@ -304,11 +336,13 @@ document.addEventListener('click',async e=>{
  const btn=e.target.closest('button')
 
  if(!btn||btn.disabled)return
+ if(!snapshot&&btn.id!=='theme'&&btn.id!=='retry')return
  const d=btn.dataset
  if('page' in d){page=+d.page;reset();render();scrollTo(0,0)}
- if(btn.id==='user'){if(guest)await login();else team()}
- if(btn.id==='logout'){await client.auth.signOut({scope:'local'});location.reload()}
+ if(btn.id==='user'){if(guest||me<0)await login();else team()}
+ if(btn.id==='logout'){clearCache();await client.auth.signOut({scope:'local'});location.reload()}
  if(btn.id==='team')team()
+ if(btn.id==='theme')toggleTheme()
  if(btn.id==='sample'||'return' in d)toggleExample()
  if('filter' in d){modal.close();page=1;reset();filterMember=d.filter;render()}
  if('shift' in d){period+=+d.shift;render()}
@@ -357,12 +391,165 @@ document.addEventListener('focusin',e=>{const el=tipTarget(e);if(el)showTip(el)}
 document.addEventListener('focusout',e=>{if(tipTarget(e))hideTip()})
 document.addEventListener('scroll',hideTip,true)
 addEventListener('resize',hideTip)
+const darkQuery=matchMedia('(prefers-color-scheme: dark)')
+const reduceMotionQuery=matchMedia('(prefers-reduced-motion: reduce)')
+const themeMeta=document.querySelector('meta[name="color-scheme"]')
+const snowCanvas=$('#snow')
+function storedScheme(){try{const s=localStorage.getItem('codecrew-theme');return s==='light'||s==='dark'?s:null}catch{return null}}
+let themeOverride=storedScheme()
+const resolvedScheme=()=>themeOverride||(darkQuery.matches?'dark':'light')
+let snowFrame=0,snowLast=0,snowW=0,snowH=0,snowFlakes=[]
+const snowPointer={x:0,y:0,vx:0,vy:0,t:0,active:false}
+function trackSnowPointer(e){
+ const now=performance.now()
+ if(snowPointer.active&&snowPointer.t){
+  const dt=Math.max(8,now-snowPointer.t)/1000
+  const vx=Math.max(-1500,Math.min(1500,(e.clientX-snowPointer.x)/dt))
+  const vy=Math.max(-1500,Math.min(1500,(e.clientY-snowPointer.y)/dt))
+  snowPointer.vx=snowPointer.vx*.4+vx*.6
+  snowPointer.vy=snowPointer.vy*.4+vy*.6
+ }
+ snowPointer.x=e.clientX;snowPointer.y=e.clientY;snowPointer.t=now;snowPointer.active=true
+}
+addEventListener('pointermove',trackSnowPointer,{passive:true})
+addEventListener('pointerdown',trackSnowPointer,{passive:true})
+addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')snowPointer.active=false},{passive:true})
+addEventListener('pointercancel',()=>{snowPointer.active=false})
+addEventListener('blur',()=>{snowPointer.active=false})
+document.documentElement.addEventListener('pointerleave',()=>{snowPointer.active=false})
+function makeFlake(initial){
+ return {x:Math.random()*snowW,y:initial?Math.random()*snowH:-8-Math.random()*24,r:.8+Math.random()*2.1,vy:26+Math.random()*46,vx:-8+Math.random()*16,ix:0,iy:0,drift:Math.random()*Math.PI*2,driftSpeed:.4+Math.random()*1.1,alpha:.35+Math.random()*.5}
+}
+function setupSnowCanvas(){
+ const dpr=Math.min(devicePixelRatio||1,2)
+ snowW=innerWidth;snowH=innerHeight
+ snowCanvas.width=Math.round(snowW*dpr);snowCanvas.height=Math.round(snowH*dpr)
+ const ctx=snowCanvas.getContext('2d')
+ ctx.setTransform(dpr,0,0,dpr,0,0)
+ const count=Math.max(30,Math.min(90,Math.round(snowW/18)))
+ snowFlakes=Array.from({length:count},()=>makeFlake(true))
+}
+function snowTick(now){
+ if(!snowFrame)return
+ snowFrame=requestAnimationFrame(snowTick)
+ const dt=snowLast?Math.min(.05,(now-snowLast)/1000):.016
+ snowLast=now
+ const ctx=snowCanvas.getContext('2d')
+ ctx.clearRect(0,0,snowW,snowH)
+ ctx.fillStyle='#eaf3ff'
+ const decay=Math.exp(-3.2*dt),R=120,R2=R*R
+ snowPointer.vx*=Math.exp(-6*dt)
+ snowPointer.vy*=Math.exp(-6*dt)
+ for(const f of snowFlakes){
+  f.ix*=decay
+  f.iy*=decay
+  if(snowPointer.active){
+   const dx=f.x-snowPointer.x,dy=f.y-snowPointer.y,d2=dx*dx+dy*dy
+   if(d2<R2){
+    const d=Math.sqrt(d2)||1,k=1-d/R
+    f.ix+=(dx/d*1900*k+snowPointer.vx*2.4*k)*dt
+    f.iy+=(dy/d*1900*k+snowPointer.vy*2.4*k)*dt
+    const sp=Math.hypot(f.ix,f.iy)
+    if(sp>650){f.ix*=650/sp;f.iy*=650/sp}
+   }
+  }
+  f.drift+=f.driftSpeed*dt
+  f.x+=(f.vx+Math.sin(f.drift)*14+f.ix)*dt
+  f.y+=(f.vy+f.iy)*dt
+  if(f.y>snowH+8||f.x<-12||f.x>snowW+12){Object.assign(f,makeFlake(false));f.y=-8}
+  ctx.globalAlpha=f.alpha
+  ctx.beginPath()
+  ctx.arc(f.x,f.y,f.r,0,Math.PI*2)
+  ctx.fill()
+ }
+ ctx.globalAlpha=1
+}
+function resizeSnow(){
+ if(!snowFrame)return
+ const oldW=snowW||1,oldH=snowH||1,dpr=Math.min(devicePixelRatio||1,2)
+ snowW=innerWidth;snowH=innerHeight
+ snowCanvas.width=Math.round(snowW*dpr);snowCanvas.height=Math.round(snowH*dpr)
+ snowCanvas.getContext('2d').setTransform(dpr,0,0,dpr,0,0)
+ for(const f of snowFlakes){f.x*=snowW/oldW;f.y*=snowH/oldH}
+}
+function stopSnow(){
+ if(snowFrame){cancelAnimationFrame(snowFrame);snowFrame=0}
+ snowLast=0
+ if(snowCanvas){
+  const ctx=snowCanvas.getContext('2d')
+  ctx.setTransform(1,0,0,1,0,0)
+  ctx.clearRect(0,0,snowCanvas.width,snowCanvas.height)
+ }
+}
+function syncSnow(){
+ if(!snowCanvas)return
+ snowPointer.active=false
+ snowPointer.vx=snowPointer.vy=0
+ const on=resolvedScheme()==='dark'&&!reduceMotionQuery.matches
+ if(on){
+  if(!snowFrame){
+   setupSnowCanvas()
+   snowCanvas.style.display='block'
+   snowLast=0
+   addEventListener('resize',resizeSnow)
+   snowFrame=requestAnimationFrame(snowTick)
+  }
+ }else{
+  stopSnow()
+  snowCanvas.style.display='none'
+  removeEventListener('resize',resizeSnow)
+ }
+}
+function applyTheme(){
+ const dark=resolvedScheme()==='dark'
+ if(themeMeta)themeMeta.content=themeOverride||'light dark'
+ const btn=$('#theme')
+ if(btn){
+  const label=dark?'切换到白天模式':'切换到夜晚模式'
+  btn.innerHTML=icon(dark?'sun':'moon',21)
+  btn.title=label
+  btn.setAttribute('aria-label',label)
+ }
+ const meta=document.querySelector('meta[name="theme-color"]')
+ if(meta)meta.content=dark?'#0f1519':'#f8f9f4'
+ syncSnow()
+}
+function toggleTheme(){
+ const target=resolvedScheme()==='dark'?'light':'dark'
+ themeOverride=((target==='dark')===darkQuery.matches)?null:target
+ try{
+  if(themeOverride)localStorage.setItem('codecrew-theme',themeOverride)
+  else localStorage.removeItem('codecrew-theme')
+ }catch{}
+ applyTheme()
+}
+darkQuery.addEventListener('change',applyTheme)
+reduceMotionQuery.addEventListener('change',applyTheme)
+addEventListener('storage',e=>{
+ if(e.key==='codecrew-theme'){themeOverride=storedScheme();applyTheme()}
+})
+const cachedData=online?readCache():null
+if(cachedData){apply(cachedData);render()}else renderShell()
+applyTheme()
 async function boot(){
+ let authed=false
  try{
  await authenticate()
- apply(await request())
- render()
- }catch(e){$('#main').innerHTML=`<section class="card"><p>${esc(e.message)}</p><button class="primary" id="retry">重新连接</button></section>`;return}
+ authed=true;authReady=true
+ const data=await request()
+ const before=snapshot?JSON.stringify(snapshot):''
+ apply(data)
+ if(before!==JSON.stringify(data))render()
+ }catch(e){
+ if(snapshot){
+  authReady=authed
+  render()
+  notify('暂时无法同步，已显示上次缓存数据')
+ }else{
+  $('#main').innerHTML=`<section class="card"><p>${esc(e.message)}</p><button class="primary" id="retry">重新连接</button></section>`
+  return
+ }
+ }
  function checkDay(){
   if(today===todayHK())return
   today=todayHK()
