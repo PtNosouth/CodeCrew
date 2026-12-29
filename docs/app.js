@@ -33,7 +33,7 @@ const weekday=d=>'日一二三四五六'[new Date(d).getUTCDay()]
 const monthDay=d=>`${+d.slice(5,7)}月${+d.slice(8,10)}日`
 const title=(s,i)=>`<h2>${icon(i,21)}${s}</h2>`
 let today=todayHK(),names=[],me=0,snapshot
-let page=0,period=0,sample=false,records=[],filterMember='',filterLevel='',query='',statsMember='',busy=false,authReady=false
+let page=0,period=0,sample=false,records=[],filterMember='',filterLevel='',query='',statsMember='',problemTag='',busy=false,authReady=false
 const modal=$('dialog')
 let timer
 function notify(msg){
@@ -68,7 +68,7 @@ function apply(data){
  me=sample?0:data.identity
  records=sample?demo():data.rows.filter(r=>r.day>=startDay&&r.day<=today)
 }
-function reset(){filterMember=filterLevel=query=statsMember='';period=0}
+function reset(){filterMember=filterLevel=query=statsMember=problemTag='';period=0}
 function toggleExample(){
  sample=!sample
  reset()
@@ -217,6 +217,82 @@ function heatmap(){
 }
 
 const tagList=r=>r.tags.split(/[,，、]/).map(s=>s.trim()).filter(Boolean)
+const statsItems=()=>records.filter(r=>!statsMember||r.member===+statsMember)
+function problemGroups(items){
+ const map=new Map()
+ for(const r of items){
+  let g=map.get(r.number)
+  if(!g){g={number:r.number,recs:[],members:new Set()};map.set(r.number,g)}
+  g.recs.push(r);g.members.add(r.member)
+ }
+ return [...map.values()].sort((a,b)=>a.number-b.number)
+}
+function tagData(items){
+ const map=new Map()
+ for(const r of items)for(const t of new Set(tagList(r))){
+  if(!map.has(t))map.set(t,new Set())
+  map.get(t).add(r.number)
+ }
+ return [...map].sort((a,b)=>b[1].size-a[1].size||a[0].localeCompare(b[0],'zh-CN'))
+}
+function tagTabsHTML(tags,total){
+ return `<button class="tagtab${problemTag?'':' active'}" data-tag="" aria-pressed="${!problemTag}">全部 <b>${total}</b></button>`+
+ tags.map(([t,set])=>`<button class="tagtab${problemTag===t?' active':''}" data-tag="${esc(t)}" aria-pressed="${problemTag===t}">${esc(t)} <b>${set.size}</b></button>`).join('')
+}
+function problemRowsHTML(groups){
+ const list=problemTag?groups.filter(g=>g.recs.some(r=>tagList(r).includes(problemTag))):groups
+ if(!list.length)return `<div class="empty">${records.length?'没有符合条件的题目':'还没有打卡记录'}</div>`
+ const head='<div class="problem-head"><span>题号</span><span>题目名称</span><span>难度</span><span>完成成员</span><span></span></div>'
+ return head+list.map(g=>{
+  const latest=g.recs.reduce((a,b)=>a.day>=b.day?a:b)
+  const members=[...g.members].sort((a,b)=>a-b)
+  const avs=members.slice(0,4).map(i=>avatar(i,24)).join('')+(members.length>4?`<b>+${members.length-4}</b>`:'')
+  const memberNames=members.map(i=>names[i]||'').filter(Boolean).join('、')
+  return `<button class="problem-row" data-problem="${g.number}" title="查看完成成员的心得">
+   <span class="pnum">#${g.number}</span>
+   <strong>${esc(latest.title)}</strong>
+   <em class="${latest.difficulty}">${levels[latest.difficulty]}</em>
+   <span class="pmembers">${avs}<span class="pnames">${esc(memberNames)}</span></span>
+   ${icon('right',15)}
+  </button>`
+ }).join('')
+}
+function problemCard(items=statsItems()){
+ const tags=tagData(items),groups=problemGroups(items)
+ if(problemTag&&!tags.some(([t])=>t===problemTag))problemTag=''
+ return `<section class="card problemcard"><div class="cardhead">${title('题型','chart')}<span class="dim">按题型查看题目与成员心得</span></div>
+ <div class="tagtabs" id="tagtabs">${tagTabsHTML(tags,groups.length)}</div>
+ <div class="problist" id="problist">${problemRowsHTML(groups)}</div></section>`
+}
+function renderProblems(){
+ const items=statsItems()
+ const tags=tagData(items),groups=problemGroups(items)
+ if(problemTag&&!tags.some(([t])=>t===problemTag))problemTag=''
+ const tabs=$('#tagtabs'),list=$('#problist')
+ if(tabs)tabs.innerHTML=tagTabsHTML(tags,groups.length)
+ if(list)list.innerHTML=problemRowsHTML(groups)
+}
+function problemDetail(number){
+ const n=+number
+ const items=statsItems().filter(r=>r.number===n)
+ if(!items.length)return
+ const latest=items.reduce((a,b)=>a.day>=b.day?a:b)
+ const byMember=new Map()
+ for(const r of items){
+  if(!byMember.has(r.member))byMember.set(r.member,[])
+  byMember.get(r.member).push(r)
+ }
+ const members=[...byMember.keys()].sort((a,b)=>a-b)
+ const tags=[...new Set(items.flatMap(r=>tagList(r)))]
+ const notes=members.map(m=>{
+  const recs=byMember.get(m).sort((a,b)=>b.day.localeCompare(a.day))
+  return `<article class="note-card"><div class="who">${avatar(m,30)}${esc(names[m]||'')}</div>${recs.map(r=>`<div class="note-date">${r.day}${r.minutes?` · ${r.minutes} 分钟`:''}</div><pre>${esc(r.note||'未填写题解')}</pre>`).join('')}</article>`
+ }).join('')
+ const body=`<div class="problem-tags"><em class="${latest.difficulty}">${levels[latest.difficulty]}</em>${tags.map(t=>`<span class="ptag">${esc(t)}</span>`).join('')}<span class="dim">${members.length} 人完成</span></div>
+ <div class="problem-notes">${notes}</div>
+ <div class="actions"><button class="primary" data-dismiss>关闭</button></div>`
+ openDialog(`${latest.number}. ${latest.title}`,body)
+}
 function list(items){
  if(!items.length){
   if(records.length||sample)return '<div class="empty">没有符合条件的记录</div>'
@@ -242,17 +318,14 @@ function historyView(){
  return `<section class="card"><div class="filters"><label>${icon('search')}<input id="q" value="${esc(query)}" placeholder="搜索题号、题名、标签或题解"></label>${memberSelect('by',filterMember)}<select id="level" aria-label="难度"><option value="">全部难度</option>${options(levels,filterLevel)}</select><button id="export">${icon('download',17)}导出 Markdown</button></div><div id="results">${list(filtered())}</div></section>`
 }
 function stats(){
- const items=records.filter(r=>!statsMember||r.member===+statsMember)
- const tags=new Map()
- for(const r of items)for(const tag of new Set(tagList(r)))tags.set(tag,(tags.get(tag)||0)+1)
- const sorted=[...tags].sort((a,b)=>b[1]-a[1]).slice(0,8)
+ const items=statsItems()
  return `<div class="grid"><section class="card"><div class="cardhead">${title('成员统计','people')}</div>
  <div class="table"><table><thead><tr><th>成员</th><th>打卡天数</th><th>连续天数</th><th>题次</th><th>用时（分）</th></tr></thead><tbody>${names.map((n,i)=>{
  const mine=records.filter(r=>r.member===i)
  return `<tr><td><button data-filter="${i}">${avatar(i,32)}${n}</button></td><td>${new Set(mine.map(r=>r.day)).size}</td><td>${runs(i)[0]}</td><td>${mine.length}</td><td>${mine.reduce((sum,r)=>sum+r.minutes,0)}</td></tr>`
  }).join('')}</tbody></table></div></section>${streak()}
  ${heatmap()}
- <section class="card"><div class="cardhead">${title('常练标签','chart')}</div>${sorted.map(([t,n])=>`<div class="rank"><span>${esc(t)}</span><div><i style="width:${100*n/sorted[0][1]}%"></i></div><b>${n}</b></div>`).join('')||'<p>还没添加标签</p>'}</section>
+ ${problemCard(items)}
  <section class="card"><div class="cardhead">${title('难度分布','pie')}<span class="dim">${names[statsMember]||(online||sample?'全队累计':'我的累计')}</span></div>${donut(items)}</section></div>`
 }
 function openDialog(heading,body){
@@ -357,6 +430,8 @@ document.addEventListener('click',async e=>{
   const extra=!sample&&me>=0&&(!statsMember||+statsMember===me)?`<div class="actions"><button data-add="${d.day}" class="primary">再记一题</button></div>`:''
   openDialog(`${monthDay(d.day)} 周${weekday(d.day)} · ${items.length} 题`,`${list(items)}${extra}`)
  }
+ if('tag' in d){problemTag=d.tag;renderProblems()}
+ if('problem' in d)problemDetail(d.problem)
  if('id' in d)detail(records.find(r=>r.id===+d.id))
  if('dismiss' in d)modal.close()
  if(btn.id==='export')download(filtered())
@@ -368,7 +443,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
  if(e.target.id==='by'){filterMember=e.target.value;$('#results').innerHTML=list(filtered())}
  if(e.target.id==='level'){filterLevel=e.target.value;$('#results').innerHTML=list(filtered())}
- if(e.target.id==='statby'){statsMember=e.target.value;render()}
+ if(e.target.id==='statby'){statsMember=e.target.value;problemTag='';render()}
 })
 const tip=$('#tip')
 const hideTip=()=>tip.classList.remove('on')
