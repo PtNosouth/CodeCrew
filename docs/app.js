@@ -28,6 +28,7 @@ const todayHK=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Hong_Kong'}).f
 const offset=(day,n)=>new Date(Date.parse(day)+86400000*n).toISOString().slice(0,10)
 const dateText=d=>d.slice(5).replace('-','/')
 const weekday=d=>'日一二三四五六'[new Date(d).getUTCDay()]
+const monthDay=d=>`${+d.slice(5,7)}月${+d.slice(8,10)}日`
 const title=(s,i)=>`<h2>${icon(i,21)}${s}</h2>`
 let today=todayHK(),names=[],me=0,snapshot
 let page=0,period=0,sample=false,records=[],filterMember='',filterLevel='',query='',statsMember='',busy=false
@@ -94,6 +95,8 @@ function render(){
  const action=sample?'<button class="primary" data-return>退出示例</button>':`<button class="primary" data-add="">${icon('plus',21)}打卡</button>`
  $('#main').innerHTML=`${banner}<div class="heading"><div><h1>${heading}</h1><div class="sub">${sub}</div></div>${action}</div>`+
  (page===0?overview():page===1?historyView():stats())
+ const sc=$('.hm-scroll')
+ if(sc&&sc.scrollWidth>sc.clientWidth)sc.scrollLeft=sc.scrollWidth
 }
 function overview(){
  const firstWeek=sample?-2:-Math.floor((challengeDay()-1)/7)
@@ -138,6 +141,49 @@ function donut(items){
  const a=counts[0]/n*100,b=(counts[0]+counts[1])/n*100
  return `<div class="split"><div class="donut" style="background:${n?`conic-gradient(#65d3a3 0 ${a}%,#ffbd59 ${a}% ${b}%,#ff8278 ${b}% 100%)`:'#eee'}"><div><strong>${n}</strong><span>总题次</span></div></div><div class="legend">${Object.entries(levels).map(([l,label],i)=>`<div><i class="${l}"></i>${label}<b>${counts[i]}</b></div>`).join('')}</div></div>`
 }
+function heatmap(){
+ const weeks=53
+ const weekStart=d=>offset(d,-((new Date(d+'T00:00:00Z').getUTCDay()+6)%7))
+ const firstMon=offset(weekStart(today),-(weeks-1)*7)
+ const items=statsMember?records.filter(r=>r.member===+statsMember):records
+ const counts=new Map()
+ for(const r of items)counts.set(r.day,(counts.get(r.day)||0)+1)
+ const level=n=>n>=5?4:n>2?3:n
+ const state=sample?'示例数据':online?(statsMember?'成员累计':'全队累计'):'我的累计'
+ const monthMarks=[]
+ for(let w=0,prevMonth=-1;w<weeks;w++){
+  const m=+offset(firstMon,w*7).slice(5,7)
+  if(m!==prevMonth){monthMarks.push([w,m]);prevMonth=m}
+ }
+ if(monthMarks.length>1&&monthMarks[1][0]<2)monthMarks.shift()
+ const monthLabel=new Map(monthMarks.map(([w,m])=>[w,`${m}月`]))
+ let months='',cells=''
+ for(let w=0;w<weeks;w++)months+=`<span>${monthLabel.get(w)||''}</span>`
+ for(let w=0;w<weeks;w++){
+  for(let i=0;i<7;i++){
+   const d=offset(firstMon,w*7+i)
+   if(d>today){
+    cells+='<span class="hm-cell void" aria-hidden="true"></span>'
+    continue
+   }
+   const n=counts.get(d)||0,notStarted=!sample&&d<startDay
+   const label=`${d===today?'今天 · ':''}${monthDay(d)} 周${weekday(d)} · ${notStarted?'尚未开始':n?n+' 题':'未打卡'}`
+   const cls=`hm-cell l${level(n)}${d===today?' today':''}${notStarted?' pre':''}`
+   cells+=n?`<button class="${cls}" data-day="${d}" data-tip="${esc(label)}" aria-label="${esc(label)}"></button>`:`<span class="${cls}" data-tip="${esc(label)}" aria-hidden="true"></span>`
+  }
+ }
+ const days=counts.size
+ const summary=items.length?`打卡 <b>${days}</b> 天 · 共 <b>${items.length}</b> 题`:'还没有打卡记录'
+ const dayLabels=['一','','三','','五','','日'].map(t=>`<span>${t}</span>`).join('')
+ return `<section class="card heat">
+ <div class="cardhead">${title('打卡热力图 <small>近一年</small>','cal')}${memberSelect('statby',statsMember)}</div>
+ <div class="hm-scroll"><div class="heatmap" role="group" aria-label="打卡热力图">
+  <span aria-hidden="true"></span><div class="hm-months" aria-hidden="true">${months}</div>
+  <div class="hm-days" aria-hidden="true">${dayLabels}</div><div class="hm-weeks">${cells}</div>
+ </div></div>
+ <div class="hm-foot"><span>${state} · ${summary}</span><div class="hm-legend" aria-hidden="true"><span>少</span><i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>多</span></div></div>
+ </section>`
+}
 
 const tagList=r=>r.tags.split(/[,，、]/).map(s=>s.trim()).filter(Boolean)
 function list(items){
@@ -174,7 +220,8 @@ function stats(){
  const mine=records.filter(r=>r.member===i)
  return `<tr><td><button data-filter="${i}">${avatar(i,32)}${n}</button></td><td>${new Set(mine.map(r=>r.day)).size}</td><td>${runs(i)[0]}</td><td>${mine.length}</td><td>${mine.reduce((sum,r)=>sum+r.minutes,0)}</td></tr>`
  }).join('')}</tbody></table></div></section>${streak()}
- <section class="card"><div class="cardhead">${title('常练标签','chart')}${memberSelect('statby',statsMember)}</div>${sorted.map(([t,n])=>`<div class="rank"><span>${esc(t)}</span><div><i style="width:${100*n/sorted[0][1]}%"></i></div><b>${n}</b></div>`).join('')||'<p>还没添加标签</p>'}</section>
+ ${heatmap()}
+ <section class="card"><div class="cardhead">${title('常练标签','chart')}</div>${sorted.map(([t,n])=>`<div class="rank"><span>${esc(t)}</span><div><i style="width:${100*n/sorted[0][1]}%"></i></div><b>${n}</b></div>`).join('')||'<p>还没添加标签</p>'}</section>
  <section class="card"><div class="cardhead">${title('难度分布','pie')}<span class="dim">${names[statsMember]||(online||sample?'全队累计':'我的累计')}</span></div>${donut(items)}</section></div>`
 }
 function openDialog(heading,body){
@@ -253,6 +300,7 @@ function team(){
  openDialog(sample?'示例成员':online?'社区成员':'本机存储',`<p>${body}</p><div class="crewlist">${members}</div>${logout}`)
 }
 document.addEventListener('click',async e=>{
+ hideTip()
  const btn=e.target.closest('button')
 
  if(!btn||btn.disabled)return
@@ -270,6 +318,11 @@ document.addEventListener('click',async e=>{
  const items=records.filter(r=>r.day===date&&r.member===+m)
  openDialog(names[m]+' · '+date,list(items)+(!sample&&+m===me?`<div class="actions"><button data-add="${date}" class="primary">再记一题</button></div>`:''))
  }
+ if('day' in d){
+  const items=records.filter(r=>r.day===d.day&&(!statsMember||r.member===+statsMember))
+  const extra=!sample&&me>=0&&(!statsMember||+statsMember===me)?`<div class="actions"><button data-add="${d.day}" class="primary">再记一题</button></div>`:''
+  openDialog(`${monthDay(d.day)} 周${weekday(d.day)} · ${items.length} 题`,`${list(items)}${extra}`)
+ }
  if('id' in d)detail(records.find(r=>r.id===+d.id))
  if('dismiss' in d)modal.close()
  if(btn.id==='export')download(filtered())
@@ -283,6 +336,27 @@ document.addEventListener('change',e=>{
  if(e.target.id==='level'){filterLevel=e.target.value;$('#results').innerHTML=list(filtered())}
  if(e.target.id==='statby'){statsMember=e.target.value;render()}
 })
+const tip=$('#tip')
+const hideTip=()=>tip.classList.remove('on')
+function showTip(el){
+ const r=el.getBoundingClientRect()
+ tip.textContent=el.dataset.tip
+ tip.classList.add('on')
+ const t=tip.getBoundingClientRect()
+ tip.style.left=Math.max(8,Math.min(r.left+r.width/2-t.width/2,innerWidth-t.width-8))+'px'
+ const above=r.top-t.height-8
+ tip.style.top=(above>=8?above:r.bottom+8)+'px'
+}
+const tipTarget=e=>{
+ const el=e.target.closest?.('[data-tip]')
+ return el&&el.closest('.heatmap')?el:null
+}
+document.addEventListener('pointerover',e=>{const el=tipTarget(e);if(el)showTip(el)})
+document.addEventListener('pointerout',e=>{if(tipTarget(e))hideTip()})
+document.addEventListener('focusin',e=>{const el=tipTarget(e);if(el)showTip(el)})
+document.addEventListener('focusout',e=>{if(tipTarget(e))hideTip()})
+document.addEventListener('scroll',hideTip,true)
+addEventListener('resize',hideTip)
 async function boot(){
  try{
  await authenticate()
